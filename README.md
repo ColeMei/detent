@@ -26,6 +26,13 @@
   · <a href="#speakers">Supported speakers</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="artifacts/detent-dark.png">
+    <img src="artifacts/detent-hero.png" alt="The Detent panel above the Windows tray: volume 14 of 31, input buttons and a second speaker, with the small volume readout beside it" width="640">
+  </picture>
+</p>
+
 A small Windows tray app that sets a Marshall speaker's **hardware** volume and input over its
 Bluetooth LE control channel. Audio keeps flowing however it already does (AUX, RCA, another
 device on Bluetooth). Windows never becomes a Bluetooth audio source.
@@ -43,6 +50,11 @@ Zound Industries. Marshall and the speaker names are trademarks of their owners.
   or until you take control back.
 - **Opt-in keyboard shortcuts**, a volume limit, input names, start at sign-in.
 - **Command line:** `detent volume +2`, `detent source aux`, `detent status`, `detent watch`.
+
+<p align="center">
+  <img src="artifacts/detent-switching.png" alt="The panel while the speaker switches from AUX to Bluetooth" width="46%">
+  <img src="artifacts/detent-settings.png" alt="Settings: speaker and input names, volume limit, mouse wheel, keyboard shortcuts and theme" width="46%">
+</p>
 
 ## Speakers
 
