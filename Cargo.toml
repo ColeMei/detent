@@ -1,0 +1,49 @@
+# Detent: libraries in crates/, binaries in apps/.
+# experiments/ (development only) holds separate workspaces and is not part of this one.
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*"]
+exclude = ["experiments"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+md-protocol = { path = "crates/md-protocol" }
+md-core = { path = "crates/md-core" }
+md-sim = { path = "crates/md-sim" }
+md-windows = { path = "crates/md-windows" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+thiserror = "2"
+anyhow = "1"
+tokio = { version = "1.54", features = ["rt", "macros", "sync", "time"] }
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"

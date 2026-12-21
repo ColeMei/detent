@@ -1,0 +1,46 @@
+[package]
+name = "detent-gui"
+description = "Detent for Marshall speakers: panel and readout (a client of the agent)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "detent-gui"
+path = "src/main.rs"
+
+[dependencies]
+md-protocol.workspace = true
+md-windows = { workspace = true, features = ["clock"] }
+# Exact pin: the winit hooks are behind Slint's unstable-winit-030 feature (ADR 0012).
+# Software renderer by default; no GPU context.
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+    "accessibility",
+    "unstable-winit-030",
+    "raw-window-handle-06",
+] }
+windows = { workspace = true, features = [
+    "Foundation",
+    "UI",
+    "UI_ViewManagement",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+# Tests check that recorded shortcuts parse the way the agent registers them.
+md-windows = { workspace = true, features = ["tray"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[lints]
+workspace = true

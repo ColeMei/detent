@@ -1,0 +1,24 @@
+# Private data: never commit Bluetooth addresses, device ids, serials, captures or logs.
+*.local.*
+local/
+captures/
+*.pcap
+*.pcapng
+*.btsnoop
+*.log
+logs/
+.env
+.env.*
+*.pfx
+*.p12
+
+# Build output
+target/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

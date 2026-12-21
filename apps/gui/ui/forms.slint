@@ -1,0 +1,272 @@
+// Form parts for Settings and first-time setup: fields, check rows, choices, the shortcut
+// recorder. Sizes and colors: design/design-spec.md §11, §12 and the reference boards.
+
+import { Theme } from "../../../design/slint/theme.slint";
+
+// Colors the delivered theme doesn't name.
+export global FormColors {
+    out property <color> field: Theme.contrast ? Theme.surface : Theme.dark ? #1F1F1F : #FFFFFF;
+    out property <color> backdrop: Theme.dark ? #000000A0 : #00000060;
+}
+
+// The shared focus ring, just outside a control.
+component Ring inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: Theme.radius-control;
+    in property <length> around-width;
+    in property <length> around-height;
+    x: -3px;
+    y: -3px;
+    width: self.around-width + 6px;
+    height: self.around-height + 6px;
+    border-radius: self.radius + 3px;
+    border-width: self.shown ? 2px : 0px;
+    border-color: Theme.accent;
+}
+
+// A section heading: 18, SemiBold.
+export component Heading inherits Text {
+    font-family: Theme.font;
+    font-size: 18px;
+    font-weight: 600;
+    color: Theme.text;
+    vertical-alignment: center;
+}
+
+// A one-line text field, 44 high. `edited` on every change, `done` on Enter or focus loss.
+export component Field inherits Rectangle {
+    in property <string> label;
+    in property <InputType> input-type: InputType.text;
+    in property <TextHorizontalAlignment> align: TextHorizontalAlignment.left;
+    in property <bool> enabled: true;
+    // The text to start from; a change replaces what is typed.
+    in property <string> initial;
+    callback edited(string);
+    callback done(string);
+
+    public function set(t: string) {
+        input.text = t;
+    }
+
+    init => { input.text = root.initial; }
+    changed initial => { input.text = root.initial; }
+
+    height: Theme.target;
+    border-radius: Theme.radius-control;
+    background: FormColors.field;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.last-known;
+    forward-focus: input;
+
+    input := TextInput {
+        x: 13px;
+        width: parent.width - 26px;
+        height: parent.height;
+        enabled: root.enabled;
+        vertical-alignment: center;
+        horizontal-alignment: root.align;
+        font-family: Theme.font;
+        font-size: 16px;
+        color: Theme.text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        single-line: true;
+        input-type: root.input-type;
+        accessible-label: root.label;
+        edited => { root.edited(self.text); }
+        accepted => { root.done(self.text); }
+        changed has-focus => {
+            if !self.has-focus {
+                root.done(self.text);
+            }
+        }
+    }
+}
+
+// A label with a check box at the right (Settings) or at the left (setup). The whole row
+// takes the click; Space toggles it.
+export component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> box-left;
+    in property <length> font-size: 16px;
+    in property <bool> enabled: true;
+    callback toggled;
+
+    height: Theme.target;
+    accessible-role: checkbox;
+    accessible-label: self.text;
+    accessible-checkable: true;
+    accessible-checked: self.checked;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(); } }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+    Text {
+        x: root.box-left ? 36px : 0px;
+        width: parent.width - 36px;
+        height: parent.height;
+        text: root.text;
+        font-family: Theme.font;
+        font-size: root.font-size;
+        color: Theme.text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    box := Rectangle {
+        x: root.box-left ? 2px : parent.width - 22px;
+        y: (parent.height - 20px) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 4px;
+        background: root.checked ? Theme.accent : FormColors.field;
+        border-width: root.checked ? 0px : 1px;
+        border-color: Theme.text-muted;
+        if root.checked: Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 20;
+            viewbox-height: 20;
+            commands: "M 4.5 10.5 L 8.5 14.5 L 15.5 6";
+            stroke: Theme.on-accent;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
+        Ring {
+            shown: fs.has-focus;
+            radius: 4px;
+            around-width: parent.width;
+            around-height: parent.height;
+        }
+    }
+}
+
+// One choice of a set (Theme): accent-filled when chosen, like the input buttons.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <string> label: self.text;
+    in property <bool> chosen;
+    callback clicked;
+
+    height: Theme.target;
+    border-radius: Theme.radius-control;
+    background: self.chosen ? Theme.accent : Theme.button;
+    border-width: Theme.contrast && !self.chosen ? 1px : 0px;
+    border-color: Theme.text;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-checkable: true;
+    accessible-checked: self.chosen;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    min-width: choice-text.preferred-width + 28px;
+    choice-text := Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 500;
+        color: root.chosen ? Theme.on-accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Ring { shown: fs.has-focus; around-width: root.width; around-height: root.height; }
+}
+
+// An outlined button that records the next key combination while `recording`. Rust decides
+// what each key means (settings.rs).
+export component ShortcutButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> recording;
+    in property <bool> enabled: true;
+    callback clicked;
+    // text, ctrl, alt, shift, win
+    callback key(string, bool, bool, bool, bool);
+    // Focus moved away while recording.
+    callback lost;
+
+    height: Theme.target;
+    border-radius: Theme.radius-control;
+    background: FormColors.field;
+    border-width: self.recording ? 2px : 1px;
+    border-color: self.recording ? Theme.accent : Theme.last-known;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-description: self.text;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { fs.focus(); root.clicked(); } }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if root.recording {
+                root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                return accept;
+            }
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if !self.has-focus && root.recording {
+                root.lost();
+            }
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            fs.focus();
+            root.clicked();
+        }
+    }
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 16px;
+        font-weight: 500;
+        color: root.enabled ? Theme.text : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Ring { shown: fs.has-focus && !root.recording; around-width: root.width; around-height: root.height; }
+}

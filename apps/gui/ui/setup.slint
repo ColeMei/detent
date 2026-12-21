@@ -1,0 +1,564 @@
+// First-time setup (spec §10, reference/first-time-setup.png): one window, content 382 by 530,
+// four steps, plus pairing a new speaker from step 1. Rust runs the steps (setup.rs); this file draws the one it is on.
+
+import { Theme } from "../../../design/slint/theme.slint";
+import { LevelWedge } from "../../../design/slint/level-wedge.slint";
+import { Mark, MarkKind, Button } from "parts.slint";
+import { FormColors, CheckRow } from "forms.slint";
+
+export enum SetupStep { pick, pairing, connecting, test, reach }
+
+export struct SetupView {
+    step: SetupStep,
+    // Step 1: why it came back, if it did.
+    message: string,
+    looking: bool,
+    name: string,
+    // Step 3
+    level: int,
+    limit: int,
+    confirmed: bool,
+    knob-notch: string,
+    ring-notch: string,
+    // Step 4
+    autostart: bool,
+    clock: string,
+}
+
+export struct PairedRow {
+    name: string,
+    selected: bool,
+}
+
+component Title inherits Text {
+    x: 28px;
+    width: 326px;
+    font-family: Theme.font;
+    font-size: 26px;
+    font-weight: 600;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+component Body inherits Text {
+    x: 28px;
+    width: 326px;
+    font-family: Theme.font;
+    font-size: 15px;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+// One paired speaker: the mark, its name and a radio dot. The list around it takes the keys.
+component SpeakerRow inherits Rectangle {
+    in property <PairedRow> item;
+    in property <string> notch;
+    in property <bool> enabled;
+    in property <bool> focused;
+    callback clicked;
+
+    border-radius: Theme.radius-control;
+    background: FormColors.field;
+    border-width: self.item.selected ? 2px : 1px;
+    border-color: self.item.selected ? Theme.accent : Theme.line;
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Mark {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        kind: MarkKind.knob;
+        notch: root.notch;
+        tint: Theme.accent;
+    }
+    Text {
+        x: 48px;
+        width: parent.width - 96px;
+        height: parent.height;
+        text: root.item.name;
+        font-size: 16px;
+        font-weight: 600;
+        color: Theme.text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: parent.width - 38px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: root.item.selected ? Theme.accent : Theme.text-muted;
+        if root.item.selected: Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-control + 3px;
+        border-width: root.focused && root.item.selected ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+export component Setup inherits Window {
+    in property <SetupView> view;
+    in property <[PairedRow]> speakers;
+    in property <int> selected;
+
+    callback select(int);
+    callback look-again();
+    callback connect();
+    callback pair();
+    callback cancel();
+    callback nudge(int);
+    callback nothing-changed();
+    callback heard-it();
+    callback toggle-autostart();
+    callback done();
+    callback escape();
+
+    // Focus the step's first control (called after each step change).
+    public function focus-step() {
+        if root.view.step == SetupStep.pick {
+            if root.speakers.length > 0 {
+                list-fs.focus();
+            } else {
+                look.focus();
+            }
+        } else if root.view.step == SetupStep.pairing {
+            pair-cancel.focus();
+        } else if root.view.step == SetupStep.connecting {
+            cancel.focus();
+        } else if root.view.step == SetupStep.test {
+            wedge-fs.focus();
+        } else {
+            done.focus();
+        }
+    }
+
+    property <bool> picking: root.view.step == SetupStep.pick;
+    property <bool> pairing: root.view.step == SetupStep.pairing;
+    property <bool> connecting: root.view.step == SetupStep.connecting;
+    property <bool> testing: root.view.step == SetupStep.test;
+    property <bool> reaching: root.view.step == SetupStep.reach;
+    // More than one speaker: shorter rows, and no room for "Not listed?".
+    property <length> row-h: root.speakers.length > 1 ? 52px : 67px;
+
+    title: "Set up Detent";
+    icon: @image-url("../../../design/icons/app/detent-32.png");
+    width: 382px;
+    height: 530px;
+    background: Theme.surface;
+    default-font-family: Theme.font;
+
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+
+        // 1. Pick your speaker
+        Rectangle {
+            visible: root.picking;
+            Image {
+                x: 28px;
+                y: 30px;
+                width: 44px;
+                height: 44px;
+                source: @image-url("../../../design/icons/app/detent-48.png");
+                accessible-role: none;
+            }
+            Text {
+                x: 84px;
+                y: 33px;
+                text: "Detent";
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                x: 84px;
+                y: 55px;
+                text: "for Marshall speakers";
+                font-size: 14px;
+                color: Theme.text-muted;
+            }
+            Title {
+                y: 97px;
+                text: "Pick your speaker";
+            }
+            if root.view.message != "" || root.speakers.length > 0: Body {
+                y: 140px;
+                height: 72px;
+                text: root.view.message != "" ? root.view.message
+                    : "These are the speakers Detent can control. Your music and cables stay exactly as they are.";
+                font-weight: root.view.message != "" ? 600 : 400;
+            }
+            // The list: Up and Down pick, like radio buttons.
+            list-fs := FocusScope {
+                x: 28px;
+                y: 234px;
+                width: 326px;
+                height: min(3, root.speakers.length) * (root.row-h + 8px);
+                enabled: root.picking && root.speakers.length > 0;
+                accessible-role: list;
+                accessible-label: "Paired speakers";
+                key-pressed(e) => {
+                    if e.text == Key.DownArrow {
+                        root.select(min(root.speakers.length - 1, root.selected + 1));
+                        return accept;
+                    }
+                    if e.text == Key.UpArrow {
+                        root.select(max(0, root.selected - 1));
+                        return accept;
+                    }
+                    reject
+                }
+                for row[i] in root.speakers: SpeakerRow {
+                    x: 0;
+                    y: i * (root.row-h + 8px);
+                    width: 326px;
+                    height: root.row-h;
+                    visible: i < 3;
+                    item: row;
+                    notch: root.view.knob-notch;
+                    enabled: root.picking && i < 3;
+                    focused: list-fs.has-focus;
+                    accessible-role: list-item;
+                    accessible-label: row.name;
+                    accessible-checkable: true;
+                    accessible-checked: row.selected;
+                    accessible-action-default => { root.select(i); }
+                    clicked => { root.select(i); }
+                }
+            }
+            if root.speakers.length <= 1: Rectangle {
+                y: root.speakers.length == 0 ? (root.view.message != "" ? 220px : 140px) : 322px;
+                height: 110px;
+                Text {
+                    x: 28px;
+                    y: 8px;
+                    text: "Not listed?";
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Body {
+                    y: 33px;
+                    text: root.view.looking && root.speakers.length == 0
+                        ? "Looking for speakers."
+                        : "Choose Pair new to pair it with Detent. If the Marshall app is open on your phone or tablet, close it first.";
+                }
+            }
+            Button {
+                x: 28px;
+                y: 459px;
+                width: 100px;
+                height: 44px;
+                enabled: root.picking;
+                text: "Pair new";
+                accessible-description: "Pair a new speaker that is in pairing mode";
+                clicked => { root.pair(); }
+            }
+            look := Button {
+                x: root.speakers.length > 0 ? 138px : 241px;
+                y: 459px;
+                width: 111px;
+                height: 44px;
+                enabled: root.picking && !root.view.looking;
+                text: "Look again";
+                clicked => { root.look-again(); }
+            }
+            if root.speakers.length > 0: Button {
+                x: 258px;
+                y: 459px;
+                width: 96px;
+                height: 44px;
+                enabled: root.picking;
+                primary: true;
+                text: "Connect";
+                clicked => { root.connect(); }
+            }
+        }
+
+        // 1b. Pairing a new speaker (LE control identity only)
+        Rectangle {
+            visible: root.pairing;
+            pairing-title := Title {
+                y: 30px;
+                text: "Put it in pairing mode";
+            }
+            pairing-body := Body {
+                y: pairing-title.y + pairing-title.preferred-height + 10px;
+                text: "Switch the speaker to Bluetooth, then hold its source button until the Bluetooth light pulses.";
+            }
+            Body {
+                y: pairing-body.y + pairing-body.preferred-height + 10px;
+                text: "Windows pairs only the control connection. Your music keeps playing from where it does now.";
+                color: Theme.text-muted;
+            }
+            Mark {
+                x: 115px;
+                y: 230px;
+                width: 152px;
+                height: 152px;
+                kind: MarkKind.ring;
+                notch: root.view.ring-notch;
+                tint: Theme.accent;
+            }
+            Body {
+                y: 400px;
+                text: "Looking for a speaker in pairing mode.";
+                horizontal-alignment: center;
+                color: Theme.text-muted;
+            }
+            pair-cancel := Button {
+                x: 268px;
+                y: 459px;
+                width: 86px;
+                height: 44px;
+                enabled: root.pairing;
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+        }
+
+        // 2. Connecting
+        Rectangle {
+            visible: root.connecting;
+            connecting-title := Title {
+                y: 30px;
+                text: "Connecting to " + root.view.name;
+            }
+            Body {
+                y: connecting-title.y + connecting-title.preferred-height + 10px;
+                text: "This can take a few seconds.";
+            }
+            Mark {
+                x: 115px;
+                y: 210px;
+                width: 152px;
+                height: 152px;
+                kind: MarkKind.ring;
+                notch: root.view.ring-notch;
+                tint: Theme.accent;
+            }
+            cancel := Button {
+                x: 268px;
+                y: 459px;
+                width: 86px;
+                height: 44px;
+                enabled: root.connecting;
+                text: "Cancel";
+                clicked => { root.cancel(); }
+            }
+        }
+
+        // 3. Play something, then roll the wheel here
+        Rectangle {
+            visible: root.testing;
+            Title {
+                y: 30px;
+                width: 300px;
+                text: "Play something, then roll the wheel here";
+            }
+            Body {
+                y: 106px;
+                text: "Start quiet. You should hear the speaker itself change.";
+            }
+            Rectangle {
+                x: 28px;
+                y: 178px;
+                width: 136px;
+                height: 215px;
+                LevelWedge {
+                    x: 0;
+                    y: 0;
+                    level: root.view.level;
+                    target: root.view.level;
+                    limit: root.view.limit;
+                    confirmed: root.view.confirmed;
+                }
+                wedge-fs := FocusScope {
+                    focus-on-click: false;
+                    enabled: root.testing;
+                    accessible-role: slider;
+                    accessible-label: "Volume";
+                    accessible-value: root.view.level + " of 31";
+                    accessible-value-minimum: 0;
+                    accessible-value-maximum: root.view.limit;
+                    accessible-value-step: 1;
+                    accessible-action-increment => { root.nudge(1); }
+                    accessible-action-decrement => { root.nudge(-1); }
+                    key-pressed(e) => {
+                        if e.text == Key.UpArrow || e.text == Key.RightArrow {
+                            root.nudge(1);
+                            return accept;
+                        }
+                        if e.text == Key.DownArrow || e.text == Key.LeftArrow {
+                            root.nudge(-1);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                Rectangle {
+                    x: -4px;
+                    y: -4px;
+                    width: parent.width + 8px;
+                    height: parent.height + 8px;
+                    border-radius: 4px;
+                    border-width: wedge-fs.has-focus ? 2px : 0px;
+                    border-color: Theme.accent;
+                }
+            }
+            Text {
+                x: 184px;
+                y: 170px;
+                width: 170px;
+                height: 140px;
+                text: root.view.level;
+                font-size: 104px;
+                font-weight: 600;
+                letter-spacing: -3px;
+                color: root.view.confirmed ? Theme.text : Theme.number-unsure;
+                vertical-alignment: top;
+                accessible-role: none;
+            }
+            Button {
+                x: 95px;
+                y: 459px;
+                width: 151px;
+                height: 44px;
+                enabled: root.testing;
+                text: "Nothing changed";
+                clicked => { root.nothing-changed(); }
+            }
+            Button {
+                x: 256px;
+                y: 459px;
+                width: 98px;
+                height: 44px;
+                enabled: root.testing;
+                primary: true;
+                text: "I heard it";
+                clicked => { root.heard-it(); }
+            }
+        }
+
+        // 4. Keep the knob in reach
+        Rectangle {
+            visible: root.reaching;
+            Title {
+                y: 30px;
+                text: "Keep the knob in reach";
+            }
+            Body {
+                y: 72px;
+                text: "Windows tucks new tray icons behind the arrow, where the wheel may not reach them. Drag the knob down next to the clock.";
+            }
+            // The overflow area above the taskbar, the knob, and where it goes.
+            Rectangle {
+                x: 28px;
+                y: 163px;
+                width: 326px;
+                height: 148px;
+                border-radius: Theme.radius-control;
+                clip: true;
+                background: Theme.dark ? #1C1C1C : #EFEFEF;
+                accessible-role: none;
+                Rectangle {
+                    y: 0;
+                    height: 101px;
+                    background: Theme.dark ? #3A4553 : #A3B5C9;
+                }
+                Rectangle {
+                    x: 77px;
+                    y: 21px;
+                    width: 92px;
+                    height: 55px;
+                    border-radius: Theme.radius-control;
+                    background: Theme.dark ? #2C2C2C : #FFFFFF;
+                    Mark {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        kind: MarkKind.knob;
+                        notch: root.view.knob-notch;
+                        tint: Theme.text;
+                    }
+                }
+                Path {
+                    width: 326px;
+                    height: 148px;
+                    viewbox-width: 326;
+                    viewbox-height: 148;
+                    commands: "M 136 49 C 180 38 214 58 221 103 M 214 96 L 221 104 L 228 96";
+                    stroke: Theme.text;
+                    stroke-width: 1.5px;
+                    stroke-line-cap: round;
+                }
+                Path {
+                    x: 205px;
+                    y: 109px;
+                    width: 32px;
+                    height: 32px;
+                    viewbox-x: -1;
+                    viewbox-y: -1;
+                    viewbox-width: 34;
+                    viewbox-height: 34;
+                    commands: "M 0 0 L 4 0 M 7 0 L 11 0 M 14 0 L 18 0 M 21 0 L 25 0 M 28 0 L 32 0 M 32 0 L 32 4 M 32 7 L 32 11 M 32 14 L 32 18 M 32 21 L 32 25 M 32 28 L 32 32 M 32 32 L 28 32 M 25 32 L 21 32 M 18 32 L 14 32 M 11 32 L 7 32 M 4 32 L 0 32 M 0 32 L 0 28 M 0 25 L 0 21 M 0 18 L 0 14 M 0 11 L 0 7 M 0 4 L 0 0";
+                    stroke: Theme.text-muted;
+                    stroke-width: 1px;
+                }
+                Text {
+                    x: 245px;
+                    y: 101px;
+                    width: 66px;
+                    height: 47px;
+                    text: root.view.clock;
+                    font-size: 12px;
+                    color: Theme.text;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            CheckRow {
+                x: 28px;
+                y: 320px;
+                width: 326px;
+                box-left: true;
+                font-size: 15px;
+                enabled: root.reaching;
+                text: "Start when I sign in to Windows";
+                checked: root.view.autostart;
+                toggled => { root.toggle-autostart(); }
+            }
+            done := Button {
+                x: 279px;
+                y: 459px;
+                width: 75px;
+                height: 44px;
+                enabled: root.reaching;
+                primary: true;
+                text: "Done";
+                clicked => { root.done(); }
+            }
+        }
+    }
+}

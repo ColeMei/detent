@@ -1,0 +1,428 @@
+// Settings (spec §11, reference/settings.png; changes from the spec in docs/phase-3-plan.md):
+// one page, changes apply at once. A tab per speaker when there are several. A normal window of
+// one fixed size, like a dialog. Rust sets the field texts when
+// the window opens or the speaker changes, and decides what every edit means (settings.rs).
+
+import { Theme } from "../../../design/slint/theme.slint";
+import { Button, Link } from "parts.slint";
+import { FormColors, Heading, Field, CheckRow, Choice, ShortcutButton } from "forms.slint";
+
+export struct SettingsView {
+    has-speaker: bool,
+    // More than one speaker: tabs.
+    many: bool,
+    // Model and firmware of the speaker shown, e.g. "WOBURN III · firmware 8.2.4".
+    about: string,
+    // The picked speaker's name (panel and tray menu pick it), for "Quick volume".
+    picked-name: string,
+    // For the Forget question.
+    speaker-name: string,
+    max: int,
+    wheel: bool,
+    autostart: bool,
+    // 0 Match Windows, 1 Light, 2 Dark
+    theme: int,
+    louder: string,
+    quieter: string,
+    // 0 none, 1 louder, 2 quieter
+    recording: int,
+    hint: string,
+    confirm-forget: bool,
+}
+
+export struct InputFieldView {
+    label: string,
+    text: string,
+}
+
+export struct SpeakerTab {
+    name: string,
+    // The tab shown.
+    chosen: bool,
+    // Picked in the panel or tray menu: quick volume changes it.
+    picked: bool,
+}
+
+// Rows are 36 high here (desktop density; setup keeps the 44 of the spec).
+global Rows {
+    out property <length> h: 36px;
+}
+
+// Texts take the free room in a row, so the controls after them sit at the right.
+component Label inherits Text {
+    horizontal-stretch: 1;
+    font-family: Theme.font;
+    font-size: 13px;
+    color: Theme.text-muted;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component RowText inherits Text {
+    horizontal-stretch: 1;
+    font-family: Theme.font;
+    font-size: 15px;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Hint inherits Text {
+    horizontal-stretch: 1;
+    font-family: Theme.font;
+    font-size: 13px;
+    color: Theme.text-muted;
+    wrap: word-wrap;
+}
+
+component Section inherits Heading {
+    horizontal-stretch: 1;
+    font-size: 16px;
+    height: 24px;
+}
+
+component Divider inherits VerticalLayout {
+    padding-top: 8px;
+    padding-bottom: 6px;
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+export component Settings inherits Window {
+    in property <SettingsView> view;
+    in property <[InputFieldView]> inputs;
+    in property <[SpeakerTab]> tabs;
+
+    callback add-speaker();
+    callback pick-speaker(int);
+    callback forget-ask();
+    callback forget(bool); // true: forget, false: keep
+    callback name-edited(string, bool); // text, done
+    callback limit-edited(string, bool);
+    callback input-edited(int, string, bool);
+    callback toggle-wheel();
+    callback toggle-autostart();
+    callback theme(int);
+    callback record(int); // 1 louder, 2 quieter
+    callback key(int, string, bool, bool, bool, bool);
+    callback record-lost(int);
+    callback quit();
+
+    public function set-name(t: string) {
+        name-field.set(t);
+    }
+
+    public function set-limit(t: string) {
+        limit-field.set(t);
+    }
+
+    public function focus-start() {
+        if root.view.has-speaker {
+            name-field.focus();
+        } else {
+            add.focus();
+        }
+    }
+
+    public function focus-keep() {
+        keep.focus();
+    }
+
+    title: "Detent settings";
+    icon: @image-url("../../../design/icons/app/detent-32.png");
+    width: 540px;
+    height: 680px;
+    background: Theme.surface;
+    default-font-family: Theme.font;
+
+    VerticalLayout {
+        alignment: start;
+        padding-left: 24px;
+        padding-right: 24px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 6px;
+
+        // Speakers
+        HorizontalLayout {
+            height: 32px;
+            Section {
+                text: root.view.many ? "Speakers" : "Speaker";
+                vertical-alignment: center;
+                height: 32px;
+            }
+            add := Link {
+                horizontal-stretch: 0;
+                font-size: 15px;
+                text: "Add a speaker";
+                height: 32px;
+                clicked => { root.add-speaker(); }
+            }
+        }
+        if !root.view.has-speaker: RowText {
+            height: Rows.h;
+            text: "No speaker yet. Add one to start.";
+            color: Theme.text-muted;
+        }
+        if root.view.many: HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for tab[i] in root.tabs: Choice {
+                height: Rows.h;
+                text: tab.name;
+                label: tab.picked ? tab.name + ", picked for quick volume" : tab.name;
+                chosen: tab.chosen;
+                clicked => { root.pick-speaker(i); }
+            }
+        }
+        if root.view.has-speaker: Label {
+            height: 22px;
+            text: root.view.about;
+        }
+        // Always there (Rust sets the name and limit texts); empty without a speaker.
+        VerticalLayout {
+            visible: root.view.has-speaker;
+            max-height: root.view.has-speaker ? 10000px : 0px;
+            spacing: 8px;
+        VerticalLayout {
+            spacing: 4px;
+            padding-top: 4px;
+            Label {
+                height: 16px;
+                text: "Name";
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                name-field := Field {
+                    height: Rows.h;
+                    label: "Name";
+                    edited(t) => { root.name-edited(t, false); }
+                    done(t) => { root.name-edited(t, true); }
+                }
+                Link {
+                    horizontal-stretch: 0;
+                    height: Rows.h;
+                    font-size: 14px;
+                    text: "Forget this speaker";
+                    clicked => { root.forget-ask(); }
+                }
+            }
+        }
+        if root.inputs.length > 0: VerticalLayout {
+            spacing: 4px;
+            padding-top: 4px;
+            Label {
+                height: 16px;
+                text: "Input names (optional): shown on the panel's buttons, like \"PC\"";
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                // Equal widths, whatever the labels say.
+                for input[i] in root.inputs: VerticalLayout {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    spacing: 2px;
+                    Label {
+                        height: 16px;
+                        text: input.label;
+                    }
+                    Field {
+                        height: Rows.h;
+                        label: input.label + " input name";
+                        initial: input.text;
+                        edited(t) => { root.input-edited(i, t, false); }
+                        done(t) => { root.input-edited(i, t, true); }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            padding-top: 4px;
+            RowText {
+                text: "Never go louder than";
+            }
+            limit-field := Field {
+                horizontal-stretch: 0;
+                width: 64px;
+                height: Rows.h;
+                label: "Never go louder than, of " + root.view.max;
+                input-type: InputType.number;
+                edited(t) => { root.limit-edited(t, false); }
+                done(t) => { root.limit-edited(t, true); }
+            }
+            RowText {
+                horizontal-stretch: 0;
+                width: 44px;
+                text: "of " + root.view.max;
+                color: Theme.text-muted;
+            }
+        }
+        }
+
+        // Quick volume
+        Divider {}
+        Section {
+            text: "Quick volume";
+        }
+        Hint {
+            text: root.view.many
+                ? "Changes " + root.view.picked-name + ", the speaker picked in the panel or the tray menu."
+                : "Changes " + root.view.picked-name + " without opening the panel.";
+        }
+        CheckRow {
+            height: Rows.h;
+            font-size: 15px;
+            text: "Mouse wheel over the tray icon";
+            checked: root.view.wheel;
+            toggled => { root.toggle-wheel(); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            RowText {
+                text: "Keyboard shortcuts";
+            }
+            ShortcutButton {
+                horizontal-stretch: 0;
+                width: 150px;
+                height: Rows.h;
+                label: "Louder shortcut";
+                text: root.view.recording == 1 ? "Press keys" : root.view.louder != "" ? "Louder " + root.view.louder : "Set louder";
+                recording: root.view.recording == 1;
+                clicked => { root.record(1); }
+                key(t, c, a, s, w) => { root.key(1, t, c, a, s, w); }
+                lost => { root.record-lost(1); }
+            }
+            ShortcutButton {
+                horizontal-stretch: 0;
+                width: 150px;
+                height: Rows.h;
+                label: "Quieter shortcut";
+                text: root.view.recording == 2 ? "Press keys" : root.view.quieter != "" ? "Quieter " + root.view.quieter : "Set quieter";
+                recording: root.view.recording == 2;
+                clicked => { root.record(2); }
+                key(t, c, a, s, w) => { root.key(2, t, c, a, s, w); }
+                lost => { root.record-lost(2); }
+            }
+        }
+        if root.view.recording != 0: Hint {
+            text: root.view.hint;
+            horizontal-alignment: right;
+        }
+
+        // App
+        Divider {}
+        Section {
+            text: "App";
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            RowText {
+                text: "Theme";
+            }
+            Choice {
+                horizontal-stretch: 0;
+                height: Rows.h;
+                text: "Match Windows";
+                label: "Theme: Match Windows";
+                chosen: root.view.theme == 0;
+                clicked => { root.theme(0); }
+            }
+            Choice {
+                horizontal-stretch: 0;
+                height: Rows.h;
+                text: "Light";
+                label: "Theme: Light";
+                chosen: root.view.theme == 1;
+                clicked => { root.theme(1); }
+            }
+            Choice {
+                horizontal-stretch: 0;
+                height: Rows.h;
+                text: "Dark";
+                label: "Theme: Dark";
+                chosen: root.view.theme == 2;
+                clicked => { root.theme(2); }
+            }
+        }
+        CheckRow {
+            height: Rows.h;
+            font-size: 15px;
+            text: "Start when I sign in to Windows";
+            checked: root.view.autostart;
+            toggled => { root.toggle-autostart(); }
+        }
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 12px;
+            Hint {
+                vertical-alignment: center;
+                text: "Detent for Marshall speakers. Independent, not made by Marshall.";
+            }
+            Link {
+                horizontal-stretch: 0;
+                height: 32px;
+                font-size: 14px;
+                text: "Quit Detent";
+                clicked => { root.quit(); }
+            }
+        }
+    }
+
+    // Forget this speaker? Asks first (spec §11).
+    Rectangle {
+        visible: root.view.confirm-forget;
+        background: FormColors.backdrop;
+        TouchArea {}
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: max(16px, (parent.height - self.height) / 2);
+            width: min(400px, parent.width - 32px);
+            height: 168px;
+            border-radius: Theme.radius-control;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.line;
+            Text {
+                x: 24px;
+                y: 22px;
+                width: parent.width - 48px;
+                text: "Forget " + root.view.speaker-name + "?";
+                font-size: 18px;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                x: 24px;
+                y: 52px;
+                width: parent.width - 48px;
+                text: "Detent stops controlling it. You can add it again later; Windows pairings stay as they are.";
+                font-size: 15px;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            keep := Button {
+                x: parent.width - 24px - 96px - 8px - 96px;
+                y: 112px;
+                width: 96px;
+                height: 40px;
+                enabled: root.view.confirm-forget;
+                text: "Keep";
+                clicked => { root.forget(false); }
+            }
+            Button {
+                x: parent.width - 24px - 96px;
+                y: 112px;
+                width: 96px;
+                height: 40px;
+                enabled: root.view.confirm-forget;
+                primary: true;
+                text: "Forget";
+                clicked => { root.forget(true); }
+            }
+        }
+    }
+}

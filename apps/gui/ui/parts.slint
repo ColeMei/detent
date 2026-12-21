@@ -1,0 +1,212 @@
+// Small parts shared by the panel and the readout. Sizes and colors: design/design-spec.md.
+
+import { Theme } from "../../../design/slint/theme.slint";
+
+export enum MarkKind { knob, ring, ring-dot, broken, empty }
+
+// The tray mark, 22 px in the panel header. `notch` is an SVG path on a 16-unit box (Rust
+// computes it from the level); the broken ring is four 45 degree dashes.
+export component Mark inherits Rectangle {
+    in property <MarkKind> kind;
+    in property <string> notch;
+    in property <color> tint;
+    width: 22px;
+    height: 22px;
+    property <length> u: self.width / 16;
+
+    if root.kind == MarkKind.knob: Rectangle {
+        x: 0.4 * root.u;
+        y: 0.4 * root.u;
+        width: 15.2 * root.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.tint;
+    }
+    if root.kind == MarkKind.ring || root.kind == MarkKind.ring-dot || root.kind == MarkKind.empty: Rectangle {
+        x: 0.35 * root.u;
+        y: 0.35 * root.u;
+        width: 15.3 * root.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5 * root.u;
+        border-color: root.tint;
+    }
+    if root.kind == MarkKind.ring-dot: Rectangle {
+        x: 5.4 * root.u;
+        y: 5.4 * root.u;
+        width: 5.2 * root.u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.tint;
+    }
+    if root.kind == MarkKind.broken: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        // Dashes centered on 0, 90, 180 and 270 degrees, radius 6.9.
+        commands: "M 5.36 1.63 A 6.9 6.9 0 0 1 10.64 1.63 M 14.37 5.36 A 6.9 6.9 0 0 1 14.37 10.64 M 10.64 14.37 A 6.9 6.9 0 0 1 5.36 14.37 M 1.63 10.64 A 6.9 6.9 0 0 1 1.63 5.36";
+        stroke: root.tint;
+        stroke-width: 1.5 * root.u;
+    }
+    if root.kind == MarkKind.knob || root.kind == MarkKind.ring: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.notch;
+        // Cut out of the solid knob; drawn in the ring.
+        fill: root.kind == MarkKind.knob ? Theme.surface : root.tint;
+    }
+}
+
+// The shared focus ring: 2 px accent, just outside the control.
+component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: Theme.radius-control;
+    in property <length> around-width;
+    in property <length> around-height;
+    x: -3px;
+    y: -3px;
+    width: self.around-width + 6px;
+    height: self.around-height + 6px;
+    border-radius: self.radius + 3px;
+    border-width: self.shown ? 2px : 0px;
+    border-color: Theme.accent;
+}
+
+// A button with a fill: secondary (button color) or primary (accent). Space and Enter click it.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> label: self.text; // accessible name
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+
+    border-radius: Theme.radius-control;
+    background: self.primary ? Theme.accent : Theme.button;
+    // A contrast theme draws edges, not shades.
+    border-width: Theme.contrast && !self.primary ? 1px : 0px;
+    border-color: Theme.text;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.text != "": Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 15px;
+        font-weight: 600;
+        color: root.primary ? Theme.on-accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    @children
+    FocusRing { shown: fs.has-focus; around-width: root.width; around-height: root.height; }
+}
+
+// A text link (14, SemiBold, accent text) with a 44 px high target.
+export component Link inherits Rectangle {
+    in property <string> text;
+    in property <string> label: self.text;
+    in property <length> font-size: 14px;
+    callback clicked;
+    height: Theme.target;
+    min-width: t.preferred-width;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    t := Text {
+        x: 0;
+        text: root.text;
+        font-family: Theme.font;
+        font-size: root.font-size;
+        font-weight: 600;
+        color: Theme.accent-text;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    FocusRing { shown: fs.has-focus; radius: 4px; around-width: root.width; around-height: root.height; }
+}
+
+// A 44 by 44 icon button with no fill (Settings, close).
+export component IconButton inherits Rectangle {
+    in property <string> label;
+    in property <string> commands;
+    callback clicked;
+    width: Theme.target;
+    height: Theme.target;
+    border-radius: Theme.radius-control;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        commands: root.commands;
+        stroke: Theme.text;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+    }
+    FocusRing { shown: fs.has-focus; around-width: root.width; around-height: root.height; }
+}
+
+// Sliders (Settings) and a cross (close).
+export global Icons {
+    out property <string> settings: "M 3 6 L 11 6 M 15 6 L 17 6 M 3 14 L 5 14 M 9 14 L 17 14 M 15 6 A 2 2 0 1 1 11 6 A 2 2 0 1 1 15 6 M 9 14 A 2 2 0 1 1 5 14 A 2 2 0 1 1 9 14";
+    out property <string> close: "M 5 5 L 15 15 M 15 5 L 5 15";
+}

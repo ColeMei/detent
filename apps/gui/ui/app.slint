@@ -1,0 +1,614 @@
+// Detent's windows: the panel (tray click), the readout (wheel over the tray icon), and
+// Settings and first-time setup (settings.slint, setup.slint).
+// Look and behaviour: design/design-spec.md §3-§9. Rust decides every text and state; these
+// files only draw what they are given.
+
+import { Theme } from "../../../design/slint/theme.slint";
+import { LevelWedge } from "../../../design/slint/level-wedge.slint";
+import { Mark, MarkKind, Button, Link, IconButton, Icons } from "parts.slint";
+import { Settings, SettingsView, InputFieldView, SpeakerTab } from "settings.slint";
+import { Setup, SetupView, SetupStep, PairedRow } from "setup.slint";
+
+export { Theme, MarkKind, Settings, SettingsView, InputFieldView, SpeakerTab, Setup, SetupView, SetupStep, PairedRow }
+
+export enum Action { steps, try-now, resume, go-to, try-again }
+export enum Footer { link, choosing, released, none }
+
+export struct InputView {
+    label: string,
+    name: string,
+    selected: bool,
+    // The selected input as the speaker confirmed it (accent) or last known (grey).
+    live: bool,
+    // 2: switching to it, 1: switching away from it.
+    outline: int,
+}
+
+// Another speaker, as a row above the footer (spec §9 "Second speaker").
+export struct OtherView {
+    name: string,
+    number: string,
+    number-sure: bool,
+    mark-kind: MarkKind,
+    mark-notch: string,
+    mark-live: bool,
+    a11y: string,
+}
+
+export struct PanelView {
+    has-speaker: bool,
+    // Top of the volume range (31 on Gen III, 32 on the Acton II).
+    steps: int,
+    name: string,
+    state-word: string,
+    mark-kind: MarkKind,
+    mark-notch: string,
+    mark-live: bool,
+    level: int,
+    target: int,
+    limit: int,
+    confirmed: bool,
+    number: int,
+    number-sure: bool,
+    message: string,
+    action: Action,
+    action-label: string,
+    // "Keep 14" next to "Go to 25" (big jump).
+    keep-label: string,
+    // Level control and inputs take input.
+    enabled: bool,
+    footer: Footer,
+    a11y-value: string,
+}
+
+export struct ReadoutView {
+    name: string,
+    steps: int,
+    number: int,
+    number-sure: bool,
+    level: int,
+    target: int,
+    confirmed: bool,
+    message: string,
+}
+
+// One input button: the speaker's label, and below it the name set in Settings.
+component InputButton inherits Rectangle {
+    in property <InputView> view;
+    in property <bool> enabled;
+    callback clicked;
+    property <bool> filled: self.view.selected && self.view.outline == 0;
+    property <color> fg: !self.filled ? (self.enabled ? Theme.text : Theme.text-muted)
+        : self.view.live ? Theme.on-accent : Theme.on-last-known;
+
+    height: 54px;
+    border-radius: Theme.radius-control;
+    background: self.view.outline > 0 ? Theme.surface
+        : !self.filled ? Theme.button : self.view.live ? Theme.accent : Theme.last-known;
+    border-width: self.view.outline == 2 ? 2px : self.view.outline == 1 || (Theme.contrast && !self.filled) ? 1px : 0px;
+    border-color: self.view.outline > 0 ? Theme.accent : Theme.text;
+    accessible-role: button;
+    accessible-label: self.view.name != "" ? self.view.label + ", " + self.view.name : self.view.label;
+    accessible-checked: self.view.selected;
+    accessible-checkable: true;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: fs;
+
+    fs := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        x: 12px;
+        y: root.view.name != "" ? 9px : (parent.height - self.height) / 2;
+        width: parent.width - 18px;
+        text: root.view.label;
+        font-family: Theme.font;
+        font-size: 15px;
+        font-weight: 600;
+        color: root.fg;
+        overflow: elide;
+    }
+    if root.view.name != "": Text {
+        x: 12px;
+        y: 29px;
+        width: parent.width - 18px;
+        text: root.view.name;
+        font-family: Theme.font;
+        font-size: 13px;
+        color: root.fg;
+        overflow: elide;
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-control + 3px;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+    }
+}
+
+// A filled step glyph for the minus and plus buttons.
+component Glyph inherits Rectangle {
+    in property <bool> plus;
+    Rectangle {
+        width: 14px;
+        height: 2px;
+        background: Theme.text;
+    }
+    if root.plus: Rectangle {
+        width: 2px;
+        height: 14px;
+        background: Theme.text;
+    }
+}
+
+export component Panel inherits Window {
+    in property <PanelView> view;
+    in property <[InputView]> inputs;
+    in property <[OtherView]> others;
+    // Rows for other speakers sit above the footer and grow the window downwards.
+    property <length> rows-h: root.others.length * 52px;
+
+    // Level control: a step was clicked or dragged to (already limited to `view.limit`).
+    callback pick(int);
+    // The level control was let go.
+    callback pick-end();
+    // Big jump: stay where it is.
+    callback keep();
+    // Relative change: minus, plus, arrow keys (-1 or +1).
+    callback nudge(int);
+    callback home();
+    callback action();
+    callback input(int);
+    callback release-choose();
+    callback release(int); // seconds; 0 means until resumed
+    callback keep-control();
+    callback settings();
+    callback escape();
+    // Another speaker's row was chosen: show it in the main position.
+    callback choose(int);
+
+    public function focus-start() {
+        root-fs.focus();
+    }
+
+    title: "Detent";
+    icon: @image-url("../../../design/icons/app/detent-32.png");
+    no-frame: true;
+    width: 360px;
+    height: 448px + root.rows-h;
+    background: Theme.surface;
+    default-font-family: Theme.font;
+
+    root-fs := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.escape();
+                return accept;
+            }
+            reject
+        }
+
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+
+        // Header: 24 high.
+        Mark {
+            x: 20px;
+            y: 20px;
+            kind: root.view.mark-kind;
+            notch: root.view.mark-notch;
+            tint: root.view.mark-live ? Theme.accent : Theme.text-muted;
+        }
+        Text {
+            x: 52px;
+            y: 19px;
+            height: 24px;
+            width: root.view.state-word != "" ? 160px : 268px;
+            text: root.view.name;
+            font-size: 18px;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: 212px;
+            y: 19px;
+            width: 128px;
+            height: 24px;
+            text: root.view.state-word;
+            font-size: 14px;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Volume: 215 high from y 61.
+        if root.view.has-speaker: Rectangle {
+            x: 20px;
+            y: 61px;
+            width: 136px;
+            height: 215px;
+
+            LevelWedge {
+                x: 0;
+                y: 0;
+                level: root.view.level;
+                target: root.view.target;
+                limit: root.view.limit;
+                confirmed: root.view.confirmed;
+                steps: root.view.steps;
+            }
+            // The whole area takes input, not only the visible steps.
+            wedge-fs := FocusScope {
+                focus-on-click: false;
+                enabled: root.view.enabled;
+                accessible-role: slider;
+                accessible-label: "Volume";
+                accessible-value: root.view.a11y-value;
+                accessible-value-minimum: 0;
+                accessible-value-maximum: root.view.limit;
+                accessible-value-step: 1;
+                accessible-enabled: root.view.enabled;
+                accessible-action-increment => { root.nudge(1); }
+                accessible-action-decrement => { root.nudge(-1); }
+                key-pressed(e) => {
+                    if e.text == Key.UpArrow || e.text == Key.RightArrow {
+                        root.nudge(1);
+                        return accept;
+                    }
+                    if e.text == Key.DownArrow || e.text == Key.LeftArrow {
+                        root.nudge(-1);
+                        return accept;
+                    }
+                    if e.text == Key.Home {
+                        root.home();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            ta := TouchArea {
+                enabled: root.view.enabled;
+                function step() -> int {
+                    // Rows are 217 / steps apart (7 px for 31), the top step first; below is 0.
+                    min(root.view.limit, max(0, root.view.steps - floor(self.mouse-y / (217px / root.view.steps))))
+                }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        root.pick(self.step());
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                        root.pick-end();
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        root.pick(self.step());
+                    }
+                }
+            }
+            Rectangle {
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
+                border-radius: 4px;
+                border-width: wedge-fs.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
+            }
+        }
+
+        if root.view.has-speaker: Text {
+            x: 174px;
+            y: 38px;
+            width: 166px;
+            // Tall enough for ascent and descent: a shorter box clips the bottom of the digits.
+            height: 140px;
+            text: root.view.number;
+            font-size: 104px;
+            font-weight: 600;
+            letter-spacing: -3px;
+            color: root.view.number-sure ? Theme.text : Theme.number-unsure;
+            vertical-alignment: top;
+            accessible-role: none;
+        }
+        Text {
+            x: root.view.has-speaker ? 178px : 20px;
+            y: root.view.has-speaker ? 155px : 61px;
+            width: root.view.has-speaker ? 162px : 320px;
+            text: root.view.message;
+            font-size: 14px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+
+        if root.view.has-speaker && root.view.action == Action.steps: Button {
+            x: 178px;
+            y: 232px;
+            width: 77px;
+            height: 44px;
+            label: "Quieter";
+            clicked => { root.nudge(-1); }
+            Glyph { plus: false; }
+        }
+        if root.view.has-speaker && root.view.action == Action.steps: Button {
+            x: 263px;
+            y: 232px;
+            width: 77px;
+            height: 44px;
+            label: "Louder";
+            clicked => { root.nudge(1); }
+            Glyph { plus: true; }
+        }
+        if root.view.has-speaker && root.view.action == Action.go-to: Button {
+            x: 178px;
+            y: 232px;
+            width: 77px;
+            height: 44px;
+            text: root.view.keep-label;
+            clicked => { root.keep(); }
+        }
+        if root.view.has-speaker && root.view.action == Action.go-to: Button {
+            x: 263px;
+            y: 232px;
+            width: 77px;
+            height: 44px;
+            primary: true;
+            text: root.view.action-label;
+            clicked => { root.action(); }
+        }
+        if root.view.has-speaker && root.view.action != Action.steps && root.view.action != Action.go-to: Button {
+            x: 178px;
+            y: 232px;
+            width: 162px;
+            height: 44px;
+            primary: true;
+            text: root.view.action-label;
+            clicked => { root.action(); }
+        }
+
+        // Inputs: 80 high from y 294.
+        if root.view.has-speaker: Text {
+            x: 20px;
+            y: 294px;
+            height: 18px;
+            text: "The speaker is playing from";
+            font-size: 14px;
+            color: Theme.text-muted;
+        }
+        // Three inputs share the row; the Acton II's two fill it too.
+        for input[i] in root.inputs: InputButton {
+            x: 20px + i * (320px + 6px) / max(1, root.inputs.length);
+            y: 320px;
+            width: (320px + 6px) / max(1, root.inputs.length) - 6px;
+            view: input;
+            enabled: root.view.enabled;
+            clicked => { root.input(i); }
+        }
+
+        // Other speakers: 52 high each, from y 392, above the footer.
+        for other[i] in root.others: Rectangle {
+            x: 20px;
+            y: 392px + i * 52px;
+            width: 320px;
+            height: 52px;
+            accessible-role: button;
+            accessible-label: other.a11y;
+            accessible-action-default => { root.choose(i); }
+            forward-focus: row-fs;
+
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            row-fs := FocusScope {
+                focus-on-click: false;
+                key-pressed(e) => {
+                    if e.text == " " || e.text == Key.Return {
+                        root.choose(i);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.choose(i); }
+            }
+            Mark {
+                x: 0;
+                y: 15px;
+                kind: other.mark-kind;
+                notch: other.mark-notch;
+                tint: other.mark-live ? Theme.accent : Theme.text-muted;
+            }
+            Text {
+                x: 32px;
+                y: 1px;
+                width: 230px;
+                height: 51px;
+                text: other.name;
+                font-size: 15px;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: 262px;
+                y: 1px;
+                width: 58px;
+                height: 51px;
+                text: other.number;
+                font-size: 18px;
+                font-weight: 600;
+                color: other.number-sure ? Theme.text : Theme.number-unsure;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                x: -4px;
+                y: 3px;
+                width: parent.width + 8px;
+                height: parent.height - 4px;
+                border-radius: 4px;
+                border-width: row-fs.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
+            }
+        }
+
+        // Footer: line on top, 47 high from y 392 (plus the rows above it).
+        Rectangle {
+            x: 20px;
+            y: 392px + root.rows-h;
+            width: 320px;
+            height: 1px;
+            background: Theme.line;
+        }
+        if root.view.footer == Footer.link: Link {
+            x: 20px;
+            y: 394px + root.rows-h;
+            text: "Release for the Marshall app";
+            clicked => { root.release-choose(); }
+        }
+        if root.view.footer == Footer.choosing: Rectangle {
+            x: 20px;
+            y: 394px + root.rows-h;
+            width: 280px;
+            height: 44px;
+            HorizontalLayout {
+                spacing: 18px;
+                alignment: start;
+                Text {
+                    text: "Release for";
+                    font-size: 14px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                Link {
+                    text: "30 min";
+                    label: "Release for 30 minutes";
+                    clicked => { root.release(1800); }
+                }
+                Link {
+                    text: "1 hour";
+                    label: "Release for 1 hour";
+                    clicked => { root.release(3600); }
+                }
+                Link {
+                    text: "No limit";
+                    label: "Release until I resume";
+                    clicked => { root.release(0); }
+                }
+            }
+        }
+        if root.view.footer == Footer.released: Text {
+            x: 20px;
+            y: 394px + root.rows-h;
+            height: 44px;
+            text: "Your music isn't affected.";
+            font-size: 14px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        if root.view.footer == Footer.choosing: IconButton {
+            x: 308px;
+            y: 394px + root.rows-h;
+            label: "Keep control";
+            commands: Icons.close;
+            clicked => { root.keep-control(); }
+        }
+        if root.view.footer != Footer.choosing: IconButton {
+            x: 308px;
+            y: 394px + root.rows-h;
+            label: "Settings";
+            commands: Icons.settings;
+            clicked => { root.settings(); }
+        }
+    }
+}
+
+// Shown while the wheel turns over the tray icon with the panel closed. Takes no focus.
+export component Readout inherits Window {
+    in property <ReadoutView> view;
+
+    title: "Detent";
+    no-frame: true;
+    always-on-top: true;
+    width: 268px;
+    height: root.view.message != "" ? 92px : 66px;
+    background: Theme.surface;
+    default-font-family: Theme.font;
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+    Text {
+        x: 16px;
+        y: 9px;
+        width: 46px;
+        height: 44px;
+        text: root.view.number;
+        font-size: 42px;
+        font-weight: 600;
+        color: root.view.number-sure ? Theme.text : Theme.number-unsure;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 76px;
+        y: 11px;
+        width: 176px;
+        text: root.view.name;
+        font-size: 15px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: elide;
+    }
+    for i in root.view.steps: Rectangle {
+        property <int> step: i + 1;
+        property <bool> filled: self.step <= min(root.view.level, root.view.target);
+        property <bool> asked: !self.filled && self.step <= max(root.view.level, root.view.target);
+        x: 76px + i * 5px;
+        width: 3px;
+        height: 4px + 12px * self.step / root.view.steps;
+        y: 49px - self.height;
+        background: self.filled ? (root.view.confirmed ? Theme.accent : Theme.last-known)
+            : self.asked || Theme.contrast ? transparent : Theme.track;
+        border-width: self.asked || (Theme.contrast && !self.filled) ? 1px : 0px;
+        border-color: self.asked ? Theme.accent : Theme.text;
+    }
+    if root.view.message != "": Text {
+        x: 16px;
+        y: 60px;
+        width: 236px;
+        text: root.view.message;
+        font-size: 14px;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+}

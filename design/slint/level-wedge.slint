@@ -1,0 +1,29 @@
+// The level control (31 steps; `steps` added for the Acton II's 32, Phase 4 A2). Drawing only: input handling is described in design-spec.md.
+
+import { Theme } from "theme.slint";
+
+export component LevelWedge inherits Rectangle {
+    in property <int> level;            // last value the speaker confirmed
+    in property <int> target: level;    // value asked for; equals level when nothing is pending
+    in property <int> limit: 31;        // volume limit from Settings
+    in property <bool> confirmed: true; // false while not connected
+    in property <int> steps: 31;        // top of the range (rows fit the same 215 px)
+
+    width: 136px;
+    height: 215px;
+
+    for i in root.steps: Rectangle {
+        property <int> step: root.steps - i;
+        property <bool> filled: step <= min(root.level, root.target);
+        property <bool> asked: !filled && step <= max(root.level, root.target);
+        x: 0;
+        y: i * 217px / root.steps;
+        width: step > root.limit ? 8px : 26px + 110px * step / root.steps;
+        height: 5px;
+        border-radius: 1px;
+        // In a Windows contrast theme empty steps are outlined (added by the app, spec §4).
+        background: filled ? (root.confirmed ? Theme.accent : Theme.last-known) : asked || Theme.contrast ? transparent : Theme.track;
+        border-width: asked ? 1.5px : Theme.contrast && !filled ? 1px : 0px;
+        border-color: asked ? Theme.accent : Theme.text;
+    }
+}

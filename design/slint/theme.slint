@@ -1,0 +1,39 @@
+// Detent design tokens. One place for every color, size and font.
+// The app sets: dark, accent, on-accent, accent-text (see accent.rs), and in a contrast
+// theme `contrast` with the system colors.
+
+import "../fonts/Barlow-Regular.ttf";
+import "../fonts/Barlow-Medium.ttf";
+import "../fonts/Barlow-SemiBold.ttf";
+
+export global Theme {
+    in property <bool> dark: false;
+
+    // Follows Windows. These defaults apply when the accent can't be read.
+    in property <color> accent: dark ? #60CDFF : #005FB8;
+    in property <color> on-accent: dark ? #000000 : #FFFFFF;
+    in property <color> accent-text: accent;
+
+    // A Windows contrast theme (spec §4): the app sets `contrast` and the system colors, which
+    // then replace the tokens below. Added by the app; the delivered values are unchanged.
+    in property <bool> contrast: false;
+    in property <color> sys-window;
+    in property <color> sys-window-text;
+    in property <color> sys-button;
+    in property <color> sys-gray-text;
+
+    out property <color> surface: contrast ? sys-window : dark ? #2C2C2C : #F9F9F9;
+    out property <color> button: contrast ? sys-button : dark ? #3D3D3D : #EBEBEB;
+    out property <color> line: contrast ? sys-window-text : dark ? #444444 : #E0E0E0;
+    out property <color> track: contrast ? sys-gray-text : dark ? #474747 : #DCDCDC;
+    out property <color> text: contrast ? sys-window-text : dark ? #FFFFFF : #1B1B1B;
+    out property <color> text-muted: contrast ? sys-window-text : dark ? #C5C5C5 : #5D5D5D;
+    // Not confirmed by the speaker: the big number, and level or input fills.
+    out property <color> number-unsure: contrast ? sys-gray-text : dark ? #A0A0A0 : #757575;
+    out property <color> last-known: contrast ? sys-gray-text : dark ? #8A8A8A : #9E9E9E;
+    out property <color> on-last-known: contrast ? sys-window : dark ? #000000 : #1B1B1B;
+
+    out property <string> font: "Barlow";
+    out property <length> radius-control: 8px;
+    out property <length> target: 44px;
+}
