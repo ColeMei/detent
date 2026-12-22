@@ -20,7 +20,7 @@ struct Cli {
     /// Machine-readable output: the agent's JSON lines.
     #[arg(long, global = true)]
     json: bool,
-    /// Target speaker key (default: the speaker picked in the panel or the tray menu).
+    /// Target speaker key (default: the picked speaker).
     #[arg(long, short, global = true)]
     speaker: Option<String>,
     /// Pipe name of the agent (tests and side-by-side runs).

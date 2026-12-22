@@ -314,7 +314,7 @@ fn load_soft(dir: &Path) -> (Preferences, RuntimeState) {
 
 fn start_sim(args: &Args) -> anyhow::Result<Setup> {
     anyhow::ensure!((1..=SIM_KEYS.len()).contains(&args.sim_speakers), "--sim-speakers must be 1 to 4");
-    let (prefs, state) = match &args.config_dir {
+    let (mut prefs, state) = match &args.config_dir {
         Some(d) => load_soft(d),
         None => (Preferences::default(), RuntimeState::default()),
     };
@@ -334,6 +334,8 @@ fn start_sim(args: &Args) -> anyhow::Result<Setup> {
     let rest = all.map(|r| r.map(|(k, d)| (k.to_string(), d))).collect::<anyhow::Result<Vec<_>>>()?;
     let configs = speakers(entries, &prefs, &state);
     let policy = Policy { volume_cap: prefs.volume_cap, ..Policy::default() };
+    let keys: Vec<_> = configs.iter().map(|c| c.key.clone()).collect();
+    platform::keep_one_picked(&mut prefs, &keys);
     let default = prefs.default_speaker.clone();
     Ok(Setup {
         service: CommandService::start(Arc::new(world.transport()), configs, default, policy),
@@ -349,7 +351,7 @@ fn start_windows(args: &Args) -> anyhow::Result<Setup> {
     let dir = config::dir(args.config_dir.as_deref())?;
     let devices = Devices::load(&dir)?;
     let entries = devices.entries()?;
-    let (prefs, state) = load_soft(&dir);
+    let (mut prefs, state) = load_soft(&dir);
     if entries.is_empty() {
         warn!("no speakers bound yet; run `detent-agent add`");
     }
@@ -387,6 +389,8 @@ fn start_windows(args: &Args) -> anyhow::Result<Setup> {
         &state,
     );
     let policy = Policy { volume_cap: prefs.volume_cap, ..Policy::default() };
+    let keys: Vec<_> = configs.iter().map(|c| c.key.clone()).collect();
+    platform::keep_one_picked(&mut prefs, &keys);
     let default = prefs.default_speaker.clone();
     Ok(Setup {
         service: CommandService::start(Arc::new(transport.clone()), configs, default, policy),

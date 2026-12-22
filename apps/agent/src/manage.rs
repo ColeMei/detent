@@ -263,9 +263,8 @@ impl Manager {
         files.devices.remove(key);
         let mut prefs = files.prefs.clone();
         prefs.speakers.remove(key);
-        if prefs.default_speaker.as_ref() == Some(key) {
-            prefs.default_speaker = None;
-        }
+        platform::keep_one_picked(&mut prefs, &self.service.keys());
+        self.service.set_default(prefs.default_speaker.clone());
         if let Some(dir) = &self.dir {
             files.devices.save(dir).map_err(internal)?;
             prefs.save(dir).map_err(internal)?;
@@ -282,12 +281,13 @@ impl Manager {
     }
 
     /// Replaces the preferences and applies them at once.
-    pub async fn set_preferences(&self, new: Preferences) -> Result<Preferences, ErrorBody> {
+    pub async fn set_preferences(&self, mut new: Preferences) -> Result<Preferences, ErrorBody> {
         new.validate().map_err(|e| err(ReasonCode::Invalid, e))?;
         let keys = self.service.keys();
         if let Some(k) = new.default_speaker.as_ref().filter(|k| !keys.contains(k)) {
             return Err(err(ReasonCode::Invalid, format!("default_speaker: unknown speaker '{k}'")));
         }
+        platform::keep_one_picked(&mut new, &keys);
         let mut files = self.files.lock().await;
         let old = files.prefs.clone();
         if new == old {

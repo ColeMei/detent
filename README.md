@@ -44,8 +44,9 @@ Zound Industries. Marshall and the speaker names are trademarks of their owners.
 
 - **Tray icon** shows the volume; scroll over it to turn the speaker up or down.
 - **Panel** (click the icon): volume, input buttons (AUX, RCA, Bluetooth), other speakers.
-- **Several speakers:** click one in the panel or in the tray menu to pick it. The wheel,
-  shortcuts and the command line follow the picked speaker.
+- **Several speakers:** press the wheel over the tray icon to switch to the next one, or click
+  one in the panel or in the tray menu. The wheel, shortcuts and the command line follow the
+  picked speaker.
 - **Hand over** to the Marshall app or a phone ("Release for the Marshall app"), for a while
   or until you take control back.
 - **Opt-in keyboard shortcuts**, a volume limit, input names, start at sign-in.

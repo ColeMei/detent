@@ -1,7 +1,7 @@
 //! Notification-area icon (ADR 0011, design spec § 6–7): `Shell_NotifyIcon` on a hidden window,
 //! on its own thread with a Win32 message loop. A thin front end: it shows the design's icon
-//! for a state, a tooltip and the menu, and reports clicks, menu choices, mouse-wheel clicks
-//! over the icon and opt-in global shortcuts as [`TrayAction`]s. It holds no speaker logic.
+//! for a state, a tooltip and the menu, and reports clicks, menu choices, mouse-wheel turns
+//! and presses over the icon and opt-in global shortcuts as [`TrayAction`]s. It holds no speaker logic.
 //!
 //! - Icons come from `design/icons/tray` (embedded at build time), in the variant for the
 //!   taskbar's own theme (`SystemUsesLightTheme`), at the small-icon size for the system DPI.
@@ -14,7 +14,7 @@ use md_protocol::ScreenRect;
 use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -40,8 +40,12 @@ const WM_TRAY: u32 = WM_APP + 1;
 const WM_REFRESH: u32 = WM_APP + 2;
 const WM_CONFIGURE: u32 = WM_APP + 3;
 const ICON_ID: u32 = 1;
+const RI_MOUSE_MIDDLE_DOWN: u16 = 0x0010;
+const RI_MOUSE_MIDDLE_UP: u16 = 0x0020;
 const RI_MOUSE_WHEEL: u16 = 0x0400;
 const WHEEL_DELTA: i32 = 120;
+/// Pressing the wheel easily turns it a little: turns this soon after a press don't count.
+const QUIET_AFTER_PRESS: Duration = Duration::from_millis(200);
 
 const MENU_OPEN: usize = 1;
 const MENU_RELEASE_30M: usize = 2;
@@ -68,6 +72,10 @@ pub enum TrayAction {
     /// Wheel clicks over the icon (up is positive), with the icon's screen rectangle.
     Wheel {
         steps: i32,
+        anchor: Option<ScreenRect>,
+    },
+    /// The wheel was pressed over the icon: pick the next speaker.
+    Next {
         anchor: Option<ScreenRect>,
     },
     /// A global shortcut: +1 (louder) or −1 (quieter).
@@ -125,7 +133,7 @@ pub struct TrayStatus {
 /// Options that follow the preferences.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrayConfig {
-    /// Listen to the mouse wheel over the icon.
+    /// Listen to the mouse wheel (turns and presses) over the icon.
     pub wheel: bool,
     pub louder: Option<Hotkey>,
     pub quieter: Option<Hotkey>,
@@ -248,8 +256,45 @@ struct Shared {
     hicon: isize,
     /// Raw mouse input is on while the pointer is over the icon (its rectangle).
     hover: Option<RECT>,
-    /// Wheel deltas below one click (precision wheels, touchpads).
-    wheel_rest: i32,
+    wheel: WheelInput,
+}
+
+/// What the wheel did over the icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WheelMove {
+    Turned(i32),
+    Pressed,
+}
+
+/// Turns raw mouse records over the icon into wheel clicks and presses. Starts over when the
+/// pointer leaves, so a press counts only if it starts and ends on the icon.
+#[derive(Debug, Default)]
+struct WheelInput {
+    /// Deltas below one click (precision wheels, touchpads).
+    rest: i32,
+    down: bool,
+    quiet_until: Option<Instant>,
+}
+
+impl WheelInput {
+    fn feed(&mut self, flags: u16, delta: i16, now: Instant) -> Option<WheelMove> {
+        if flags & RI_MOUSE_MIDDLE_DOWN != 0 {
+            self.down = true;
+            self.rest = 0;
+        }
+        if flags & RI_MOUSE_MIDDLE_UP != 0 && std::mem::take(&mut self.down) {
+            self.quiet_until = Some(now + QUIET_AFTER_PRESS);
+            return Some(WheelMove::Pressed);
+        }
+        let quiet = self.down || self.quiet_until.is_some_and(|t| now < t);
+        if flags & RI_MOUSE_WHEEL == 0 || quiet {
+            return None;
+        }
+        self.rest += i32::from(delta);
+        let steps = self.rest / WHEEL_DELTA;
+        self.rest -= steps * WHEEL_DELTA;
+        (steps != 0).then_some(WheelMove::Turned(steps))
+    }
 }
 
 static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
@@ -299,7 +344,7 @@ impl Tray {
                 light_taskbar: light_taskbar(),
                 hicon: 0,
                 hover: None,
-                wheel_rest: 0,
+                wheel: WheelInput::default(),
             };
             if SHARED.set(Mutex::new(shared)).is_err() {
                 let _ = ready_tx.send(Err(io::Error::other("tray already started")));
@@ -552,7 +597,7 @@ fn on_raw_input(hwnd: HWND, lp: LPARAM) {
     if pt.x < rect.left || pt.x >= rect.right || pt.y < rect.top || pt.y >= rect.bottom {
         let mut s = shared();
         s.hover = None;
-        s.wheel_rest = 0;
+        s.wheel = WheelInput::default();
         drop(s);
         raw_input(hwnd, false);
         return;
@@ -577,19 +622,12 @@ fn on_raw_input(hwnd: HWND, lp: LPARAM) {
         let b = data.data.mouse.Anonymous.Anonymous;
         (b.usButtonFlags, b.usButtonData as i16)
     };
-    if flags & RI_MOUSE_WHEEL == 0 {
-        return;
-    }
-    let steps = {
-        let mut s = shared();
-        s.wheel_rest += i32::from(delta);
-        let steps = s.wheel_rest / WHEEL_DELTA;
-        s.wheel_rest -= steps * WHEEL_DELTA;
-        steps
-    };
-    if steps != 0 {
-        let anchor = ScreenRect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-        send(TrayAction::Wheel { steps, anchor: Some(anchor) });
+    let moved = shared().wheel.feed(flags, delta, Instant::now());
+    let anchor = Some(ScreenRect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
+    match moved {
+        Some(WheelMove::Turned(steps)) => send(TrayAction::Wheel { steps, anchor }),
+        Some(WheelMove::Pressed) => send(TrayAction::Next { anchor }),
+        None => {}
     }
 }
 
@@ -756,6 +794,30 @@ mod tests {
         assert!(Hotkey::parse("ctrl+up+down").is_err());
         assert!(Hotkey::parse("ctrl+banana").is_err());
         assert!(Hotkey::parse("ctrl+f25").is_err());
+    }
+
+    #[test]
+    fn wheel_turns_and_presses() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let mut w = WheelInput::default();
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, 60, t), None, "half a click");
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, 60, t), Some(WheelMove::Turned(1)));
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, -240, t), Some(WheelMove::Turned(-2)));
+        assert_eq!(w.feed(RI_MOUSE_MIDDLE_UP, 0, t), None, "pressed before it came over the icon");
+
+        // Turns during a press and just after it don't count.
+        assert_eq!(w.feed(RI_MOUSE_MIDDLE_DOWN, 0, t), None);
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, 120, ms(50)), None);
+        assert_eq!(w.feed(RI_MOUSE_MIDDLE_UP, 0, ms(100)), Some(WheelMove::Pressed));
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, 120, ms(250)), None);
+        assert_eq!(w.feed(RI_MOUSE_WHEEL, 120, ms(300)), Some(WheelMove::Turned(1)));
+
+        // Two quick presses are two presses.
+        for at in [310, 330] {
+            assert_eq!(w.feed(RI_MOUSE_MIDDLE_DOWN, 0, ms(at)), None);
+            assert_eq!(w.feed(RI_MOUSE_MIDDLE_UP, 0, ms(at + 10)), Some(WheelMove::Pressed));
+        }
     }
 
     #[test]

@@ -21,6 +21,9 @@
    - Commands and hotkeys that don't name a speaker go to the default speaker set in settings.
    - Amended 2026-12-21: the UI calls it the **picked speaker**. It is picked by clicking it in
      the panel or the tray menu (not in Settings) and stays picked until another is.
+   - Amended 2026-12-23: pressing the wheel over the tray icon picks the next speaker, in the
+     menu's order, and shows the readout without changing the volume. With several speakers
+     one is always picked: the first when none is stored or the picked one is forgotten.
    - With only one speaker known, it is the default automatically.
    - Hotkeys can also be bound to a specific speaker.
 6. **Speakers are added explicitly.**

@@ -319,6 +319,27 @@ fn speakers_are_added_forgotten_and_configured_over_the_pipe() {
 }
 
 #[test]
+fn one_of_several_speakers_is_always_picked() {
+    let dir = temp_dir("pick");
+    let agent = Agent::start(&["--config-dir", dir.to_str().unwrap(), "--sim-speakers", "3"]);
+    let mut c = agent.client();
+    wait_held(&mut c);
+    let change = |c: &mut Client| {
+        let by = Command::Volume { speaker: None, change: VolumeChange::By(-1), force: false, clamp: true };
+        ok(c.request(by).unwrap()).speakers.remove(0).key.as_str().to_string()
+    };
+    let picked = |c: &mut Client| {
+        let p = ok(c.request(Command::Preferences).unwrap()).preferences.unwrap();
+        p.default_speaker.map(|k| k.as_str().to_string())
+    };
+    // Nothing stored: the first one, for commands and for the panel alike.
+    assert_eq!((picked(&mut c).as_deref(), change(&mut c).as_str()), (Some("desk"), "desk"));
+    // Forgetting the picked one picks the next.
+    ok(c.request(Command::Forget { speaker: md_protocol::SpeakerKey::new("desk").unwrap() }).unwrap());
+    assert_eq!((picked(&mut c).as_deref(), change(&mut c).as_str()), (Some("kitchen"), "kitchen"));
+}
+
+#[test]
 fn pairing_finds_a_speaker_and_can_be_cancelled() {
     let dir = temp_dir("pair");
     let cfg = dir.to_str().unwrap();

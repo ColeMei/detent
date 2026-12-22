@@ -55,8 +55,9 @@ speaker, or all of them for `speakers`.
 ### Commands
 
 `speaker` is optional everywhere. When it's missing, the command goes to the **picked speaker**
-(`default_speaker` in the preferences, picked in the panel or the tray menu), or the only known
-speaker. With several speakers and none picked, the reply is `invalid`.
+(`default_speaker` in the preferences, picked in the panel, the tray menu or by pressing the wheel over the tray icon), or the only known
+speaker. With several speakers one is always picked: the first until another is, and again if the
+picked one is forgotten.
 
 | `type` | Fields | Effect |
 |---|---|---|

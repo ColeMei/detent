@@ -243,12 +243,14 @@ pub fn start_tray(
                 // A speaker line in the menu: it becomes the picked speaker (stored, announced).
                 TrayAction::Pick(key) => {
                     let Ok(key) = SpeakerKey::new(key) else { continue };
-                    let mut p = manager.preferences().await;
-                    if p.default_speaker.as_ref() != Some(&key) {
-                        p.default_speaker = Some(key);
-                        if let Err(e) = manager.set_preferences(p).await {
-                            warn!("tray pick: {}", e.message);
-                        }
+                    pick(&manager, key).await;
+                }
+                // Awaited, so wheel clicks after the press go to the new speaker.
+                TrayAction::Next { anchor } => {
+                    let keys: Vec<_> = svc.store().all().into_iter().map(|s| s.key).collect();
+                    let Some(key) = next_speaker(&keys, svc.default_key().as_ref()) else { continue };
+                    if pick(&manager, key.clone()).await {
+                        show_level(&svc, &gui, &bump_tx, key, 0, anchor);
                     }
                 }
                 TrayAction::Wheel { steps, anchor } => wheel(&svc, &gui, &bump_tx, steps, anchor),
@@ -290,6 +292,53 @@ pub fn start_tray(
     Ok(tray)
 }
 
+/// With several speakers one is always picked: the first (in the menu's order) when none is, or
+/// when the stored one is gone. A single speaker needs no pick.
+pub fn keep_one_picked(prefs: &mut Preferences, keys: &[SpeakerKey]) {
+    if !prefs.default_speaker.as_ref().is_some_and(|k| keys.contains(k)) {
+        prefs.default_speaker = keys.iter().min().filter(|_| keys.len() > 1).cloned();
+    }
+}
+
+/// Makes `key` the picked speaker (stored, announced). False if that failed.
+async fn pick(manager: &Manager, key: SpeakerKey) -> bool {
+    let mut p = manager.preferences().await;
+    if p.default_speaker.as_ref() == Some(&key) {
+        return true;
+    }
+    p.default_speaker = Some(key);
+    manager.set_preferences(p).await.inspect_err(|e| warn!("tray pick: {}", e.message)).is_ok()
+}
+
+/// The speaker after the picked one in the menu's order, around the end; the first if none is
+/// picked. `None` with fewer than two speakers.
+fn next_speaker(keys: &[SpeakerKey], picked: Option<&SpeakerKey>) -> Option<SpeakerKey> {
+    if keys.len() < 2 {
+        return None;
+    }
+    let at = picked.and_then(|p| keys.iter().position(|k| k == p));
+    keys.get(at.map_or(0, |i| (i + 1) % keys.len())).cloned()
+}
+
+/// Shows the level by the icon: the GUI's readout, or digits in the icon while it isn't
+/// running. `steps` 0: the speaker was just picked. Returns whether the speaker is released.
+fn show_level(
+    svc: &CommandService,
+    gui: &Gui,
+    bump: &UnboundedSender<()>,
+    speaker: SpeakerKey,
+    steps: i32,
+    anchor: Option<md_protocol::ScreenRect>,
+) -> bool {
+    let released = svc.store().snapshot(&speaker).is_some_and(|s| s.link.state == LinkState::Released);
+    if gui.is_running() {
+        gui.notify(Event::Wheel { speaker, steps, anchor });
+    } else if !released {
+        let _ = bump.send(());
+    }
+    released
+}
+
 /// A wheel click or shortcut: one relative change for the picked speaker, trimmed at the cap
 /// and never forced (spec § 7). While released nothing changes; the readout says how to resume.
 fn wheel(
@@ -300,13 +349,7 @@ fn wheel(
     anchor: Option<md_protocol::ScreenRect>,
 ) {
     let Some(key) = svc.default_key() else { return };
-    let released = svc.store().snapshot(&key).is_some_and(|s| s.link.state == LinkState::Released);
-    if gui.is_running() {
-        gui.notify(Event::Wheel { speaker: key.clone(), steps, anchor });
-    } else if !released {
-        let _ = bump.send(());
-    }
-    if released {
+    if show_level(svc, gui, bump, key.clone(), steps, anchor) {
         return;
     }
     let svc = svc.clone();
@@ -408,6 +451,31 @@ mod tests {
             (r.icon, r.tooltip.as_str(), r.released),
             (Icon::Released, "living: released until 10:12 pm", true)
         );
+    }
+
+    #[test]
+    fn one_of_several_speakers_is_always_picked() {
+        let keys = ["living", "desk"].map(|k| SpeakerKey::new(k).unwrap());
+        let picked = |stored: Option<&str>, keys: &[SpeakerKey]| {
+            let default_speaker = stored.map(|k| SpeakerKey::new(k).unwrap());
+            let mut p = Preferences { default_speaker, ..Preferences::default() };
+            keep_one_picked(&mut p, keys);
+            p.default_speaker.map(|k| k.as_str().to_string())
+        };
+        assert_eq!(picked(None, &keys).as_deref(), Some("desk"), "first in the menu's order");
+        assert_eq!(picked(Some("living"), &keys).as_deref(), Some("living"), "a pick stays");
+        assert_eq!(picked(Some("gone"), &keys).as_deref(), Some("desk"));
+        assert_eq!(picked(None, &keys[..1]), None);
+    }
+
+    #[test]
+    fn next_speaker_goes_around() {
+        let keys = ["a", "b", "c"].map(|k| SpeakerKey::new(k).unwrap());
+        let [a, b, c] = &keys;
+        assert_eq!(next_speaker(&keys, Some(a)).as_ref(), Some(b));
+        assert_eq!(next_speaker(&keys, Some(c)).as_ref(), Some(a));
+        assert_eq!(next_speaker(&keys, None).as_ref(), Some(a), "none picked yet");
+        assert_eq!(next_speaker(&keys[..1], Some(a)), None, "nothing to switch to");
     }
 
     #[test]

@@ -442,6 +442,7 @@ pub enum Event {
     },
     /// Addressed to the GUI process: the wheel turned over the tray icon (or a shortcut was
     /// pressed) and a change for `speaker` was sent. Show the readout above `anchor`.
+    /// `steps` 0: the wheel was pressed, which picked `speaker`; no change was sent.
     Wheel {
         speaker: SpeakerKey,
         steps: i32,

@@ -732,11 +732,17 @@ impl App {
 
     fn tray_wheel(&mut self, key: SpeakerKey, steps: i32, anchor: Option<ScreenRect>) {
         log(|| format!("tray wheel {steps} (panel visible: {})", self.panel_visible));
+        // The wheel was pressed: `key` is the picked speaker now. The preferences that say so
+        // come on another channel, maybe later.
+        if steps == 0 && self.prefs.default_speaker.as_ref() != Some(&key) {
+            self.set_prefs(Preferences { default_speaker: Some(key.clone()), ..self.prefs.clone() });
+        }
         if self.panel_visible || self.shown_key().as_ref() != Some(&key) {
             return; // the open panel shows the change itself
         }
         let Some(s) = self.shown().cloned() else { return };
         match view::phase(&s) {
+            _ if steps == 0 => {}
             // The agent sends it; show where it's going at once.
             Phase::Held => {
                 self.local.nudge_to(&s, steps, Instant::now());
