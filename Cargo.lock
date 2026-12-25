@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "detent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "md-protocol",
@@ -1018,7 +1018,7 @@ dependencies = [
 
 [[package]]
 name = "detent-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1036,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "detent-gui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "md-protocol",
  "md-windows",
@@ -2575,7 +2575,7 @@ dependencies = [
 
 [[package]]
 name = "md-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "md-protocol",
  "thiserror 2.0.21",
@@ -2585,7 +2585,7 @@ dependencies = [
 
 [[package]]
 name = "md-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2593,7 +2593,7 @@ dependencies = [
 
 [[package]]
 name = "md-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "md-core",
  "md-protocol",
@@ -2602,7 +2602,7 @@ dependencies = [
 
 [[package]]
 name = "md-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "md-core",
  "md-protocol",
