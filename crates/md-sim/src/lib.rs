@@ -71,7 +71,7 @@ impl SimConfig {
             volume: 9,
             volume_limit: 31,
             source: 2,
-            source_codes: vec![0, 2, 3],
+            source_codes: vec![0, 2, 3, 5],
             knob_notifies: false,
             companion: true,
             extended_source_mask: None,

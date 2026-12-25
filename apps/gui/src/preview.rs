@@ -237,7 +237,7 @@ fn forms() -> Vec<(&'static str, Form)> {
         confirm_forget: false,
     };
     let inputs = || {
-        [("AUX", "This PC"), ("RCA", "iPad, wired"), ("Bluetooth", "iPad")]
+        [("AUX", "This PC"), ("RCA", "iPad, wired"), ("HDMI", "TV"), ("Bluetooth", "iPad")]
             .map(|(l, t)| InputFieldView { label: l.into(), text: t.into() })
             .to_vec()
     };

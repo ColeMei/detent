@@ -34,7 +34,7 @@
 </p>
 
 A small Windows tray app that sets a Marshall speaker's **hardware** volume and input over its
-Bluetooth LE control channel. Audio keeps flowing however it already does (AUX, RCA, another
+Bluetooth LE control channel. Audio keeps flowing however it already does (AUX, RCA, HDMI, another
 device on Bluetooth). Windows never becomes a Bluetooth audio source.
 
 Detent is independent and not made by Marshall. It is not affiliated with Marshall Group or
@@ -43,7 +43,7 @@ Zound Industries. Marshall and the speaker names are trademarks of their owners.
 ## What it does
 
 - **Tray icon** shows the volume; scroll over it to turn the speaker up or down.
-- **Panel** (click the icon): volume, input buttons (AUX, RCA, Bluetooth), other speakers.
+- **Panel** (click the icon): volume, input buttons (AUX, RCA, HDMI, Bluetooth), other speakers.
 - **Several speakers:** press the wheel over the tray icon to switch to the next one, or click
   one in the panel or in the tray menu. The wheel, shortcuts and the command line follow the
   picked speaker.
@@ -61,7 +61,7 @@ Zound Industries. Marshall and the speaker names are trademarks of their owners.
 
 | Speaker | Firmware tested | Status |
 |---|---|---|
-| Woburn III | 8.2.4 | Works: volume, input (AUX, RCA, Bluetooth), handover |
+| Woburn III | 8.2.4 | Works: volume, input (AUX, RCA, HDMI, Bluetooth), handover |
 | Acton II | 7.1.9 | Works: volume, input (AUX, Bluetooth), knob changes |
 
 Other Marshall home speakers of the same generations (II and III) use the same control

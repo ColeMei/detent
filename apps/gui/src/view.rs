@@ -24,8 +24,9 @@ pub const SLOW_AFTER: Duration = Duration::from_secs(1);
 /// Own input (drag, wheel, keys) shows at once. Once nothing new has been
 /// asked or answered for this long, it gives way to what the speaker confirmed.
 pub const SETTLE_AFTER: Duration = Duration::from_secs(1);
-/// Inputs in the order the panel shows them (first release: Woburn III).
-const INPUT_ORDER: [Source; 3] = [Source::Aux, Source::Rca, Source::Bluetooth];
+/// Inputs in the order the panel and Settings show them. Bluetooth stays last: with four
+/// inputs the panel gives the last button the extra width its label needs.
+pub const INPUT_ORDER: [Source; 4] = [Source::Aux, Source::Rca, Source::Hdmi, Source::Bluetooth];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -638,7 +639,7 @@ pub fn sample(state: LinkState, reason: Option<WaitReason>, volume: u8) -> Speak
         volume_max: Some(31),
         volume_limit: None,
         source: Some(Value { value: Source::Aux, origin: Origin::Read, age_ms: 0, pending: false, live }),
-        sources: vec![Source::Bluetooth, Source::Aux, Source::Rca],
+        sources: vec![Source::Bluetooth, Source::Aux, Source::Rca, Source::Hdmi],
     }
 }
 
@@ -665,7 +666,7 @@ mod tests {
         assert_eq!((t.message.as_str(), t.state_word.as_str(), t.action), ("of 31", "", Action::Steps));
         assert_eq!(t.mark, MarkKind::Knob);
         let labels: Vec<_> = t.inputs.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(labels, ["AUX", "RCA", "Bluetooth"]);
+        assert_eq!(labels, ["AUX", "RCA", "HDMI", "Bluetooth"]);
         assert!(t.inputs[0].selected && t.inputs[0].live);
         assert_eq!(t.a11y_value(), "14 of 31");
     }
@@ -862,7 +863,7 @@ mod tests {
         let t = show(&s, &local);
         assert_eq!(t.message, "Switching to Bluetooth.");
         let outlines: Vec<_> = t.inputs.iter().map(|i| (i.outline, i.selected)).collect();
-        assert_eq!(outlines, [(1, false), (0, false), (2, false)]);
+        assert_eq!(outlines, [(1, false), (0, false), (0, false), (2, false)]);
 
         let mut done = s.clone();
         done.source.as_mut().unwrap().value = Source::Bluetooth;
@@ -874,7 +875,7 @@ mod tests {
         prefs.speakers.entry(key).or_default().inputs.insert(Source::Bluetooth, "iPad".into());
         let t = panel(Some(&done), &prefs, &local, now, &|_| None);
         assert_eq!(t.message, "On Bluetooth. If your iPad stays quiet, press play there.");
-        assert_eq!(t.inputs[2].name, "iPad");
+        assert_eq!(t.inputs[3].name, "iPad");
         let later = now + BLUETOOTH_HINT_FOR;
         assert!(local.expire(later));
         assert_eq!(panel(Some(&done), &prefs, &local, later, &|_| None).message, "of 31");

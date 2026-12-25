@@ -95,7 +95,7 @@ async fn connects_reads_state_and_never_writes() {
     assert_eq!(s.model.as_deref(), Some("Woburn III"));
     assert_eq!(s.firmware.as_deref(), Some("8.2.4"));
     assert_eq!(s.volume_max, Some(31));
-    assert_eq!(s.sources, vec![Source::Bluetooth, Source::Aux, Source::Rca]);
+    assert_eq!(s.sources, vec![Source::Bluetooth, Source::Aux, Source::Rca, Source::Hdmi]);
     let v = s.volume.unwrap();
     assert_eq!((v.value, v.origin, v.live), (9, Origin::Read, true));
     assert_eq!(s.source.unwrap().value, Source::Aux);
@@ -162,8 +162,10 @@ async fn source_switch_confirmed_by_notification() {
         }
     };
     assert_eq!(confirmed, Source::Rca);
+    let s = rig.run(Command::Source { speaker: None, source: Source::Hdmi }).await.unwrap();
+    assert_eq!((s.source.unwrap().value, rig.world.source(rig.d())), (Source::Hdmi, 5));
     assert_eq!(
-        code(rig.run(Command::Source { speaker: None, source: Source::Hdmi }).await),
+        code(rig.run(Command::Source { speaker: None, source: Source::HdmiEarc }).await),
         ReasonCode::Unsupported
     );
     rig.assert_safe();

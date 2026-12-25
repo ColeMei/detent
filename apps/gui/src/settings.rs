@@ -1,11 +1,8 @@
 //! What the Settings window shows and how its edits change the preferences (spec §11). Pure:
 //! no Slint, no agent, so it is tested here.
 
-use crate::view::input_label;
+use crate::view::{INPUT_ORDER, input_label};
 use md_protocol::{MAX_NAME, Preferences, Source, SpeakerKey, SpeakerSnapshot};
-
-/// Inputs in the order the panel shows them.
-const INPUT_ORDER: [Source; 3] = [Source::Aux, Source::Rca, Source::Bluetooth];
 
 /// One input-name field ("AUX": what the user calls what's plugged in there).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,7 +212,7 @@ mod tests {
         let f = fields(Some(&s), &Preferences::default());
         assert_eq!((f.name.as_str(), f.limit.as_str(), f.max), ("Woburn III", "31", 31));
         let labels: Vec<_> = f.inputs.iter().map(|i| i.label.as_str()).collect();
-        assert_eq!(labels, ["AUX", "RCA", "Bluetooth"]);
+        assert_eq!(labels, ["AUX", "RCA", "HDMI", "Bluetooth"]);
 
         let p = with_limit(&Preferences::default(), &s, "24").unwrap();
         let p = with_input(&p, &s.key, Source::Aux, " This PC ").unwrap();

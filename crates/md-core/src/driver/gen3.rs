@@ -151,8 +151,8 @@ pub fn code_source(code: u8) -> Option<Source> {
 /// Verified-here allow-list (`docs/hardware/compatibility.md`). Unknown models get read-only
 /// volume: values are shown, nothing is written.
 const VERIFIED: &[(&str, &[Source])] = &[
-    // Woburn III fw 8.2.4: volume 0x07 read/write; sources BT 0, AUX 2, RCA 3 (HDMI deferred).
-    ("woburn iii", &[Source::Bluetooth, Source::Aux, Source::Rca]),
+    // Woburn III fw 8.2.4: volume 0x07 read/write; sources BT 0, AUX 2, RCA 3, HDMI 5.
+    ("woburn iii", &[Source::Bluetooth, Source::Aux, Source::Rca, Source::Hdmi]),
 ];
 
 pub fn capabilities(
@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(Layout::detect(&[Uuid::sig(0x180a)]), None);
     }
 
-    /// Phase 1 bytes (E2, E3, E5, fw 8.2.4).
+    /// Phase 1 bytes (E2, E3, E5, fw 8.2.4); HDMI read 2026-12-25 with its light on.
     #[test]
     fn phase1_bytes() {
         assert_eq!(decode_volume(&[0x09], Some(31)), Ok(9));
@@ -224,7 +224,7 @@ mod tests {
         assert!(decode_volume(&[0x80], None).is_err());
         assert!(decode_volume(&[], None).is_err());
         assert_eq!(decode_limit(&[31]), Ok(31));
-        for (byte, src) in [(0, Source::Bluetooth), (2, Source::Aux), (3, Source::Rca)] {
+        for (byte, src) in [(0, Source::Bluetooth), (2, Source::Aux), (3, Source::Rca), (5, Source::Hdmi)] {
             assert_eq!(decode_source(&[byte]).unwrap().current, Some(src));
             let (ch, bytes) = encode_write(Layout::Modern, &woburn(), Write::Source(src)).unwrap();
             assert_eq!((ch, bytes), (Layout::Modern.characteristic(Readable::Source), vec![byte]));
@@ -239,7 +239,7 @@ mod tests {
     fn extended_source_frame() {
         let r = decode_source(&[0xfe, 0, 0, 0x00, 0b0000_1101, 3]).unwrap();
         assert_eq!(r, SourceReading { current: Some(Source::Rca), supported: Some(0b1101) });
-        // Mask without AUX (bit 2 clear) removes AUX from the verified list.
+        // Mask without AUX and HDMI (bits 2 and 5 clear) removes them from the verified list.
         let caps = capabilities(Some("WOBURN III"), Some(31), Some(0b1001));
         assert_eq!(caps.sources, vec![Source::Bluetooth, Source::Rca]);
     }
@@ -262,7 +262,7 @@ mod tests {
         }
         // Unverified sources and out-of-range volume are rejected.
         assert!(matches!(
-            encode_write(Layout::Modern, &caps, Write::Source(Source::Hdmi)),
+            encode_write(Layout::Modern, &caps, Write::Source(Source::HdmiEarc)),
             Err(DriverError::Unsupported(_))
         ));
         assert!(matches!(encode_write(Layout::Modern, &caps, Write::Volume(32)), Err(DriverError::Range(_))));

@@ -128,7 +128,7 @@ async fn forbidden_writes_are_recorded_and_refused() {
     let (mut link, _ev) = world.transport().connect(&d).await.unwrap();
     assert!(link.write(ch(Readable::VolumeLimit), vec![31]).await.is_err());
     assert!(link.write(ch(Readable::Volume), vec![40]).await.is_err(), "above the limit");
-    assert!(link.write(ch(Readable::Source), vec![5]).await.is_err(), "unsupported code");
+    assert!(link.write(ch(Readable::Source), vec![9]).await.is_err(), "unsupported code");
     assert_eq!(world.violations(&d).len(), 1);
     assert_eq!(world.volume(&d), 9);
 }

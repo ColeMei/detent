@@ -29,7 +29,7 @@ fw 8.2.2 modern (U). Discover both at runtime, prefer modern.
 | Volume | `0007` | `aa08` | 1 byte, `0..limit`; ≥ `0x80` invalid. Read/write/notify | **H read + write** (fw 8.2.4, 0–31) |
 | Volume limit | `0008` | `aa09` | 1 byte, 31. Read-only property on Woburn III fw 8.2.4. **Never write** | H read |
 | Graphical EQ | `000f` | `aa16` | 5 bytes `[bass, low, mid, upper, treble]`, 0–10, `0xFF` = band absent. Woburn III: `[bass,ff,ff,ff,treble]` | H read (`05 ff ff ff 05`); write U |
-| Audio source | `001b` | `aa29` | Write 1 byte code. Read: plain code, or extended frame `[0xFE, ?, ?, mask_hi, mask_lo, current]` with big-endian supported-source bitmask (bit = code) | **H**: reads plain byte (0 BT, 2 AUX, 3 RCA seen); writes 0/2/3 switch the input, LED follows (fw 8.2.4). HDMI D |
+| Audio source | `001b` | `aa29` | Write 1 byte code. Read: plain code, or extended frame `[0xFE, ?, ?, mask_hi, mask_lo, current]` with big-endian supported-source bitmask (bit = code) | **H**: reads plain byte (0 BT, 2 AUX, 3 RCA, 5 HDMI seen); writes 0/2/3/5 switch the input, LED follows for 0/2/3 (fw 8.2.4) |
 | Night mode | `001f` | `aa2d` | 1 byte 0/1 | D; H read `00` |
 | Room placement | `001e` | `aa2c` | unknown; reads `02` | D name; H read |
 | `0x47` (undocumented) | `0047` | — | read-only, ASCII `0.2.5` (some component version) | H read |
@@ -38,8 +38,8 @@ fw 8.2.2 modern (U). Discover both at runtime, prefer modern.
 | Model / firmware | `2a24` / `2a26` | standard | UTF-8 | D |
 
 Source codes (D): `0 BLUETOOTH, 1 WIFI, 2 AUX, 3 RCA, 4 OPTICAL, 5 HDMI, 6 BLE_AUDIO,
-7 USB_C, 8 BROADCAST, 9 HDMI_eARC, 0xFF ERROR`. Woburn III's HDMI is ARC; whether it reports
-`5` or `9` is open.
+7 USB_C, 8 BROADCAST, 9 HDMI_eARC, 0xFF ERROR`. Woburn III's HDMI is ARC
+(D: Marshall's manual) and reads `5` (H, fw 8.2.4, nothing plugged in).
 
 ### Security / connection (Gen III)
 

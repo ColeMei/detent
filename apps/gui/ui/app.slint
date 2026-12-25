@@ -399,11 +399,14 @@ export component Panel inherits Window {
             font-size: 14px;
             color: Theme.text-muted;
         }
-        // Three inputs share the row; the Acton II's two fill it too.
+        // Up to three inputs share the row equally; with four, the last (Bluetooth) is wider so
+        // its label fits.
         for input[i] in root.inputs: InputButton {
-            x: 20px + i * (320px + 6px) / max(1, root.inputs.length);
+            property <length> last: root.inputs.length > 3 ? 94px : (320px + 6px) / max(1, root.inputs.length) - 6px;
+            property <length> step: root.inputs.length > 1 ? (320px - self.last) / (root.inputs.length - 1) : 0px;
+            x: 20px + i * self.step;
             y: 320px;
-            width: (320px + 6px) / max(1, root.inputs.length) - 6px;
+            width: i == root.inputs.length - 1 ? self.last : self.step - 6px;
             view: input;
             enabled: root.view.enabled;
             clicked => { root.input(i); }
